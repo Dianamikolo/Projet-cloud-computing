@@ -64,3 +64,8 @@ Installation d’Ansible :
 ```bash
 sudo apt update
 sudo apt install ansible -y
+```
+
+## Commande pour executer le playbook:
+```bash
+ansible-playbook -i inventory.ini playbook.yml --ask-become-pass
