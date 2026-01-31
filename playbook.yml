@@ -1,0 +1,5 @@
+- name: Déployer l’architecture Docker complète
+  hosts: servers
+  become: yes
+  roles:
+    - docker

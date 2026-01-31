@@ -1,0 +1,128 @@
+- name: Installer les dépendances pour Docker
+  apt:
+    name:
+      - ca-certificates
+      - curl
+      - gnupg
+      - lsb-release
+      - software-properties-common
+    state: present
+    update_cache: yes
+  become: yes
+
+- name: Créer le répertoire pour la clé GPG de Docker
+  file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: '0755'
+  become: yes
+
+- name: Ajouter la clé GPG officielle de Docker
+  get_url:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: '0644'
+  become: yes
+
+- name: Ajouter le dépôt Docker
+  copy:
+    dest: /etc/apt/sources.list.d/docker.sources
+    content: |
+      Types: deb
+      URIs: https://download.docker.com/linux/ubuntu
+      Suites: {{ ansible_lsb.codename }}
+      Components: stable
+      Signed-By: /etc/apt/keyrings/docker.asc
+  become: yes
+
+- name: Mettre à jour le cache apt après ajout du dépôt
+  apt:
+    update_cache: yes
+  become: yes
+
+- name: Installer Docker
+  apt:
+    name:
+      - docker-ce 
+      - docker-ce-cli 
+      - containerd.io 
+      - docker-buildx-plugin 
+      - docker-compose-plugin
+    state: present
+  become: yes
+
+- name: S'assurer que Docker est démarré
+  service:
+    name: docker
+    state: started
+    enabled: yes
+  become: yes
+
+- name: Créer le réseau commun
+  community.docker.docker_network:
+    name: cloud_network
+    state: present
+  become: yes
+
+# Créer les volumes Docker
+- name: Créer le volume PostgreSQL
+  community.docker.docker_volume:
+    name: postgres_data
+
+- name: Créer le volume Portainer
+  community.docker.docker_volume:
+    name: portainer_data
+
+# Déploiement des containers avec community.docker
+- name: Déployer PostgreSQL
+  community.docker.docker_container:
+    name: postgres
+    image: postgres:15
+    state: started
+    restart_policy: always
+    env:
+      POSTGRES_USER: "{{ postgres_user }}"
+      POSTGRES_PASSWORD: "{{ postgres_password }}"
+      POSTGRES_DB: "{{ postgres_db }}"
+    ports:
+      - "{{ postgres_port }}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - name: cloud_network
+
+- name: Vérifier que PostgreSQL est prêt
+  wait_for:
+    host: 127.0.0.1
+    port: "{{ postgres_port }}"
+    delay: 5
+    timeout: 60
+  delegate_to: tpcloud
+
+- name: Déployer pgAdmin
+  community.docker.docker_container:
+    name: pgadmin
+    image: dpage/pgadmin4:latest
+    state: started
+    restart_policy: always
+    env:
+      PGADMIN_DEFAULT_EMAIL: "{{ pgadmin_email }}"
+      PGADMIN_DEFAULT_PASSWORD: "{{ pgadmin_password }}"
+    ports:
+      - "{{ pgadmin_port }}:80"
+    networks:
+      - name: cloud_network
+
+- name: Déployer Portainer
+  community.docker.docker_container:
+    name: portainer
+    image: portainer/portainer-ce:latest
+    state: started
+    restart_policy: always
+    ports:
+      - "{{ portainer_port }}:9000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+    networks:
+      - name: cloud_network
